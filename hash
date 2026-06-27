@@ -1,0 +1,64 @@
+import math
+import hashlib
+from bitarray import bitarray  # pip install bitarray
+
+class BloomFilter:
+    def __init__(self, capacity: int, error_rate: float = 0.01):
+        self.capacity = capacity
+        self.error_rate = error_rate
+        self.bit_size = self._optimal_size(capacity, error_rate)
+        self.hash_count = self._optimal_hashes(self.bit_size, capacity)
+        self.bits = bitarray(self.bit_size)
+        self.bits.setall(0)
+        self.count = 0
+
+    @staticmethod
+    def _optimal_size(n: int, p: float) -> int:
+        return int(-n * math.log(p) / (math.log(2) ** 2))
+
+    @staticmethod
+    def _optimal_hashes(m: int, n: int) -> int:
+        return max(1, int(m / n * math.log(2)))
+
+    def _hash_positions(self, item: str):
+        positions = []
+        for seed in range(self.hash_count):
+            h = hashlib.md5(f"{seed}:{item}".encode()).hexdigest()
+            positions.append(int(h, 16) % self.bit_size)
+        return positions
+
+    def add(self, item: str):
+        for pos in self._hash_positions(item):
+            self.bits[pos] = 1
+        self.count += 1
+
+    def __contains__(self, item: str) -> bool:
+        return all(self.bits[pos] for pos in self._hash_positions(item))
+
+    def add_bulk(self, items):
+        for item in items:
+            self.add(item)
+
+    @property
+    def fill_ratio(self) -> float:
+        return self.bits.count() / self.bit_size
+
+    @property
+    def estimated_fp_rate(self) -> float:
+        return (1 - math.exp(-self.hash_count * self.count / self.bit_size)) ** self.hash_count
+
+    def __repr__(self):
+        return (f"BloomFilter(capacity={self.capacity}, bits={self.bit_size}, "
+                f"hashes={self.hash_count}, fill={self.fill_ratio:.2%}, "
+                f"fp_rate≈{self.estimated_fp_rate:.4%})")
+
+if __name__ == "__main__":
+    bf = BloomFilter(capacity=100_000, error_rate=0.001)
+    words = [f"user_{i}@example.com" for i in range(80_000)]
+    bf.add_bulk(words)
+
+    hits = sum(1 for w in words if w in bf)
+    fp = sum(1 for i in range(80_000, 100_000) if f"user_{i}@example.com" in bf)
+    print(f"True positives : {hits}/80000")
+    print(f"False positives: {fp}/20000 ({fp/200:.2f}%)")
+    print(bf)
